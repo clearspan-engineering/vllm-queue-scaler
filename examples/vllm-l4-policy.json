@@ -1,0 +1,21 @@
+{
+  "poolName": "vllm-llama3-8b-l4",
+  "gpuProfile": "L4",
+  "gpusPerReplica": 1,
+  "targetKVCachePct": 0.75,
+  "targetQueuePerReplica": 4,
+  "targetTTFTP95Ms": 800,
+  "minReplicas": 1,
+  "maxReplicas": 12,
+  "scaleUpCooldownSeconds": 30,
+  "scaleDownCooldownSeconds": 300,
+  "coldStartHeadroomSeconds": 90,
+  "scaleToZeroIdleMinutes": 15,
+  "preemptionBurstFactor": 1.5,
+  "maxScaleUpStep": 4,
+  "maxScaleDownStep": 1,
+  "targets": [
+    "http://vllm-llama3-8b-0.vllm-headless.inference.svc.cluster.local:8000/metrics",
+    "http://vllm-llama3-8b-1.vllm-headless.inference.svc.cluster.local:8000/metrics"
+  ]
+}

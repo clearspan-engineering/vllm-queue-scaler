@@ -1,0 +1,137 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: vllm-queue-scaler-policy
+  namespace: inference
+  labels:
+    app.kubernetes.io/name: vllm-queue-scaler
+    app.kubernetes.io/part-of: llm-inference
+data:
+  policy.json: |
+    {
+      "poolName": "vllm-llama3-8b-l4",
+      "gpuProfile": "L4",
+      "gpusPerReplica": 1,
+      "targetKVCachePct": 0.75,
+      "targetQueuePerReplica": 4,
+      "targetTTFTP95Ms": 800,
+      "minReplicas": 1,
+      "maxReplicas": 12,
+      "scaleUpCooldownSeconds": 30,
+      "scaleDownCooldownSeconds": 300,
+      "coldStartHeadroomSeconds": 90,
+      "scaleToZeroIdleMinutes": 15,
+      "preemptionBurstFactor": 1.5,
+      "maxScaleUpStep": 4,
+      "maxScaleDownStep": 1,
+      "targets": [
+        "http://vllm-inference.inference.svc.cluster.local:8000/metrics"
+      ]
+    }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: vllm-queue-scaler
+  namespace: inference
+  labels:
+    app.kubernetes.io/name: vllm-queue-scaler
+    app.kubernetes.io/part-of: llm-inference
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: vllm-queue-scaler
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: vllm-queue-scaler
+      annotations:
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "8080"
+        prometheus.io/path: "/metrics"
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        fsGroup: 65532
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: vllm-queue-scaler
+          image: ghcr.io/clearspan-engineering/vllm-queue-scaler:0.1.0
+          imagePullPolicy: IfNotPresent
+          args:
+            - "--serve"
+            - "--config=/etc/vllm-queue-scaler/policy.json"
+            - "--listen=:8080"
+            - "--poll-interval=10s"
+            - "--scrape-timeout=3s"
+          env:
+            - name: SCALER_AUTH_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: vllm-queue-scaler-auth
+                  key: token
+                  optional: true
+          ports:
+            - name: http
+              containerPort: 8080
+              protocol: TCP
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 65532
+            readOnlyRootFilesystem: true
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+                - ALL
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            initialDelaySeconds: 5
+            periodSeconds: 15
+            timeoutSeconds: 2
+          readinessProbe:
+            httpGet:
+              path: /readyz
+              port: http
+            initialDelaySeconds: 3
+            periodSeconds: 10
+            timeoutSeconds: 2
+          resources:
+            requests:
+              cpu: 50m
+              memory: 64Mi
+            limits:
+              cpu: 250m
+              memory: 128Mi
+          volumeMounts:
+            - name: policy-config
+              mountPath: /etc/vllm-queue-scaler
+              readOnly: true
+      volumes:
+        - name: policy-config
+          configMap:
+            name: vllm-queue-scaler-policy
+            defaultMode: 0440
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: vllm-queue-scaler
+  namespace: inference
+  labels:
+    app.kubernetes.io/name: vllm-queue-scaler
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/name: vllm-queue-scaler
+  ports:
+    - name: http
+      port: 8080
+      targetPort: http
+      protocol: TCP

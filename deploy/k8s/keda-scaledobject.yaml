@@ -1,0 +1,47 @@
+apiVersion: keda.sh/v1alpha1
+kind: ScaledObject
+metadata:
+  name: vllm-inference-kv-scaler
+  namespace: inference
+  labels:
+    app.kubernetes.io/name: vllm-inference
+    app.kubernetes.io/managed-by: keda
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: vllm-inference
+  pollingInterval: 10
+  cooldownPeriod: 300
+  minReplicaCount: 1
+  maxReplicaCount: 12
+  fallback:
+    failureThreshold: 3
+    replicas: 2
+  advanced:
+    horizontalPodAutoscalerConfig:
+      behavior:
+        scaleUp:
+          stabilizationWindowSeconds: 30
+          policies:
+            - type: Pods
+              value: 4
+              periodSeconds: 30
+        scaleDown:
+          stabilizationWindowSeconds: 300
+          policies:
+            - type: Pods
+              value: 1
+              periodSeconds: 120
+  triggers:
+    # Consumes vllm_scaler_desired_replicas scraped by Prometheus from
+    # http://vllm-queue-scaler.inference.svc.cluster.local:8080/metrics.
+    # For direct HTTP/external-push integrations, POST /api/v1/keda/scale returns:
+    #   {"metricName":"vllm_desired_replicas","value":N,"isActive":true}
+    - type: prometheus
+      metadata:
+        serverAddress: http://prometheus-operated.monitoring.svc.cluster.local:9090
+        metricName: vllm_scaler_desired_replicas
+        query: max(vllm_scaler_desired_replicas{pool="vllm-llama3-8b-l4"})
+        threshold: "1"
+        activationThreshold: "0"

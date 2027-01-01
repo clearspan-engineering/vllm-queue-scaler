@@ -1,0 +1,34 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.24"
+          cache: true
+      - name: Vet
+        run: go vet ./...
+      - name: Test with race detector
+        run: go test -race -cover ./...
+      - name: Build and smoke test
+        run: |
+          make build
+          ./bin/vllm-queue-scaler --validate-config --config examples/vllm-l4-policy.json
+          ./bin/vllm-queue-scaler --demo --format json > /tmp/demo.json
+          test -s /tmp/demo.json
